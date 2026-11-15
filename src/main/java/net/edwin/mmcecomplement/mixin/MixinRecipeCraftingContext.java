@@ -4,10 +4,14 @@ import hellfirepvp.modularmachinery.common.crafting.MachineRecipe;
 import hellfirepvp.modularmachinery.common.crafting.helper.ProcessingComponent;
 import hellfirepvp.modularmachinery.common.crafting.helper.RecipeCraftingContext;
 import hellfirepvp.modularmachinery.common.crafting.helper.RequirementComponents;
+import hellfirepvp.modularmachinery.common.crafting.helper.ComponentSelectorTag;
 import hellfirepvp.modularmachinery.common.crafting.requirement.RequirementInterfaceNumInput;
+import hellfirepvp.modularmachinery.common.crafting.requirement.RequirementItem;
+import hellfirepvp.modularmachinery.common.machine.MachineComponent;
 import hellfirepvp.modularmachinery.common.tiles.base.TileMultiblockMachineController;
 import hellfirepvp.modularmachinery.common.tiles.TileSmartInterface;
 import hellfirepvp.modularmachinery.common.util.SmartInterfaceData;
+import hellfirepvp.modularmachinery.common.machine.IOType;
 import net.edwin.mmcecomplement.batch.BatchController;
 import net.edwin.mmcecomplement.cycle.CycleComponentHandler;
 import net.edwin.mmcecomplement.cycle.CycleRuntime;
@@ -15,7 +19,7 @@ import net.edwin.mmcecomplement.catalyst.CatalystRuntime;
 import net.edwin.mmcecomplement.mechannel.MEChannelReservationLifecycle;
 import net.edwin.mmcecomplement.mechannel.RequirementMEChannel;
 import net.edwin.mmcecomplement.compat.ae.tile.IMEDataPatternProvider;
-import net.edwin.mmcecomplement.tile.PrioritySmartInterfaceProvider;
+import net.edwin.mmcecomplement.tile.ItemSourceSmartInterfaceProvider;
 import net.edwin.mmcecomplement.tile.TileDataItemInputHatch;
 import net.edwin.mmcecomplement.tile.TileItemInputAssemblyHatch;
 import net.edwin.mmcecomplement.tile.TileItemOutputAssemblyHatch;
@@ -34,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Allows a Batch Hatch to batch recipes that did not opt into normal parallelism. */
 @Mixin(value = RecipeCraftingContext.class, remap = false)
@@ -184,33 +189,30 @@ public abstract class MixinRecipeCraftingContext implements CatalystRuntime.Cont
                         (IMEDataPatternProvider) componentEntry.getKey();
                     TileSmartInterface.SmartInterfaceProvider primary =
                         provider.getPrimaryDataProvider();
-                    String registeredType = controller
-                        .getFoundSmartInterfaces().get(primary);
+                    expanded = mmceComplement$copyForExpansion(
+                        expanded, original);
+                    expanded.removeIf(existing ->
+                        existing.getProvidedComponent() == primary
+                            || existing.getComponent() == primary);
+                    MachineComponent<?> itemComponent =
+                        provider.getPatternInputComponentForGroup(
+                            entry.getKey());
+                    if (itemComponent != null) {
+                        expanded.add(new ProcessingComponent(itemComponent,
+                            itemComponent.getContainerProvider(),
+                            componentEntry.getValue().getTag()));
+                    }
                     SmartInterfaceData binding = primary.getMachineData(
                         controller.getPos());
-                    if (registeredType == null || binding == null
-                        || !registeredType.equals(binding.getType())) {
-                        /*
-                         * boundData can retain a pending association so the
-                         * GUI can offer this controller's interface classes.
-                         * It must not become a recipe component until MMCE's
-                         * per-controller uniqueness check has registered the
-                         * physical primary provider.
-                         */
-                        continue;
-                    }
-                    if (!provider.isDataProviderActiveForGroup(
-                        entry.getKey())) {
-                        // Isolation wrappers are registered for every pattern group
-                        // by MMCE.  An unsent slot must not become a numeric
-                        // data candidate or suppress ordinary interfaces.
+                    if (binding == null
+                        || controller.getFoundMachine() == null
+                        || !controller.getFoundMachine()
+                            .hasSmartInterfaceType(binding.getType())) {
                         continue;
                     }
                     TileSmartInterface.SmartInterfaceProvider data =
                         provider.getDataProviderForGroup(entry.getKey());
                     if (data != null) {
-                        expanded = mmceComplement$copyForExpansion(
-                            expanded, original);
                         expanded.add(new ProcessingComponent<>(data, data,
                             componentEntry.getValue().getTag()));
                     }
@@ -246,12 +248,7 @@ public abstract class MixinRecipeCraftingContext implements CatalystRuntime.Cont
         mmceComplement$hasCycleComponents = hasCycleComponents;
     }
 
-    /**
-     * Strong priority: within a recipe group, the presence of a combined data
-     * component makes ordinary smart interfaces ineligible for numeric data
-     * requirements. Multiple priority components in that group remain valid
-     * alternatives to each other.
-     */
+    /** Prefers a numeric interface backed by the item-input source in its group. */
     @Inject(method = "updateRequirementComponents", at = @At("RETURN"))
     private void mmceComplement$prioritizeDataItemComponents(CallbackInfo ci) {
         boolean hasMEChannelRequirements = false;
@@ -282,24 +279,117 @@ public abstract class MixinRecipeCraftingContext implements CatalystRuntime.Cont
                     instanceof RequirementInterfaceNumInput)) {
                     continue;
                 }
-                boolean hasPriorityHatch = false;
-                for (ProcessingComponent<?> component : entry.components()) {
-                    if (component.getProvidedComponent()
-                        instanceof PrioritySmartInterfaceProvider
-                        && ((PrioritySmartInterfaceProvider) component
-                            .getProvidedComponent()).isPriorityActive()) {
-                        hasPriorityHatch = true;
-                        break;
-                    }
-                }
-                if (hasPriorityHatch) {
-                    entry.components().removeIf(component ->
-                        !(component.getProvidedComponent()
-                            instanceof PrioritySmartInterfaceProvider));
-                }
+                ItemSourcePriority.prioritize(entry.components(),
+                    itemSourcesForGroup(group, entry.components()));
             }
         }
         mmceComplement$hasMEChannelRequirements = hasMEChannelRequirements;
+    }
+
+    @Unique
+    private static List<Object> itemSourcesForGroup(
+        List<RequirementComponents> group,
+        List<ProcessingComponent<?>> numericCandidates) {
+        List<Object> sources = new ArrayList<>();
+        ComponentSelectorTag selector = numericCandidates.isEmpty()
+            ? null : numericCandidates.get(0).getTag();
+        for (RequirementComponents requirement : group) {
+            if (!(requirement.requirement() instanceof RequirementItem)
+                || requirement.requirement().getActionType() != IOType.INPUT) {
+                continue;
+            }
+            for (ProcessingComponent<?> component : requirement.components()) {
+                if (!Objects.equals(selector, component.getTag())) {
+                    continue;
+                }
+                // Native item components expose their actual inventory through
+                // the component, while synthetic providers may expose a
+                // source directly as the provided value. Keep both forms so
+                // source affinity remains compatible with either contract.
+                addSource(sources,
+                    component.getComponent().getContainerProvider());
+                addSource(sources, component.getProvidedComponent());
+            }
+        }
+        return sources;
+    }
+
+    @Unique
+    private static void addSource(List<Object> sources, Object source) {
+        source = resolveSource(source);
+        if (source != null && !containsIdentity(sources, source)) {
+            sources.add(source);
+        }
+    }
+
+    @Unique
+    private static Object resolveSource(Object candidate) {
+        if (candidate instanceof ItemSourceSmartInterfaceProvider) {
+            return ((ItemSourceSmartInterfaceProvider) candidate)
+                .getItemSource();
+        }
+        return candidate;
+    }
+
+    @Unique
+    private static boolean containsIdentity(List<Object> values,
+                                            Object candidate) {
+        for (Object value : values) {
+            if (value == candidate) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Unique
+    private static final class ItemSourcePriority {
+        private ItemSourcePriority() { }
+
+        static void prioritize(List<ProcessingComponent<?>> candidates,
+                               List<Object> itemSources) {
+            if (itemSources.isEmpty() || candidates.size() < 2) {
+                return;
+            }
+            boolean hasAssociatedCandidate = false;
+            for (ProcessingComponent<?> candidate : candidates) {
+                if (sourceOrder(candidate, itemSources) != Integer.MAX_VALUE) {
+                    hasAssociatedCandidate = true;
+                    break;
+                }
+            }
+            if (hasAssociatedCandidate) {
+                candidates.removeIf(candidate ->
+                    sourceOrder(candidate, itemSources) == Integer.MAX_VALUE);
+            }
+            candidates.sort((left, right) -> Integer.compare(
+                sourceOrder(left, itemSources),
+                sourceOrder(right, itemSources)));
+        }
+
+        private static int sourceOrder(ProcessingComponent<?> candidate,
+                                       List<Object> itemSources) {
+            int providedOrder = sourceOrder(
+                resolveSource(candidate.getProvidedComponent()), itemSources);
+            if (providedOrder != Integer.MAX_VALUE) {
+                return providedOrder;
+            }
+            return sourceOrder(resolveSource(
+                candidate.getComponent().getContainerProvider()), itemSources);
+        }
+
+        private static int sourceOrder(Object source,
+                                       List<Object> itemSources) {
+            if (source == null) {
+                return Integer.MAX_VALUE;
+            }
+            for (int index = 0; index < itemSources.size(); index++) {
+                if (itemSources.get(index) == source) {
+                    return index;
+                }
+            }
+            return Integer.MAX_VALUE;
+        }
     }
 
     @Unique

@@ -1,6 +1,6 @@
 # MMCE Complement Wiki (English)
 
-This page documents MMCE Complement **1.6.2** for Minecraft 1.12.2.
+This page documents MMCE Complement **1.6.3** for Minecraft 1.12.2.
 
 [中文 Wiki](https://github.com/Greediest-Studio/MMCE-Complement/wiki/Chinese-Overview) · [Attachment Modules Guide](https://github.com/Greediest-Studio/MMCE-Complement/wiki/Attachment-Modules-English)
 

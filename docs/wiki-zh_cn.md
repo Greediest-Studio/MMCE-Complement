@@ -1,6 +1,6 @@
 # MMCE Complement Wiki（中文）
 
-当前文档对应 MMCE Complement **1.6.2**，运行环境为 Minecraft 1.12.2。
+当前文档对应 MMCE Complement **1.6.3**，运行环境为 Minecraft 1.12.2。
 
 [English Wiki](https://github.com/Greediest-Studio/MMCE-Complement/wiki/English-Home) · [附属模块指南](https://github.com/Greediest-Studio/MMCE-Complement/wiki/Attachment-Modules)
 

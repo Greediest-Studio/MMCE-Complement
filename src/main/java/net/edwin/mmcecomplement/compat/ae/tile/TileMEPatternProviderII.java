@@ -22,6 +22,7 @@ import github.kasuminova.mmce.common.util.AEFluidInventoryUpgradeable;
 import github.kasuminova.mmce.common.util.InfItemFluidHandler;
 import github.kasuminova.mmce.common.util.PatternItemFilter;
 import hellfirepvp.modularmachinery.ModularMachinery;
+import net.edwin.mmcecomplement.MMCEComplement;
 import net.edwin.mmcecomplement.compat.ae2fc.Ae2FcrPatternCompat;
 import net.edwin.mmcecomplement.compat.mekeng.MekEngPatternCompat;
 import net.edwin.mmcecomplement.compat.CompatMods;
@@ -197,6 +198,11 @@ public class TileMEPatternProviderII extends MEPatternProvider {
     public boolean pushPattern(ICraftingPatternDetails patternDetails,
                                InventoryCrafting table) {
         if (!acceptsPatternII(patternDetails)) {
+            MMCEComplement.LOGGER.debug(
+                "Tier II pattern provider {} at {} rejected pattern dispatch: slot={}, tablePresent={}, active={}, powered={}, mode={}",
+                getClass().getSimpleName(), getPos(),
+                findPatternSlot(patternDetails), table != null, isActive(),
+                isPowered(), workMode);
             return false;
         }
 
@@ -212,14 +218,20 @@ public class TileMEPatternProviderII extends MEPatternProvider {
             }
         }
         if (target == null) {
+            MMCEComplement.LOGGER.debug(
+                "Tier II pattern provider {} at {} could not find an input handler for pattern slot {} in mode {}",
+                getClass().getSimpleName(), getPos(),
+                findPatternSlot(patternDetails), workMode);
             return false;
         }
 
+        int inputStacks = 0;
         for (int slot = 0; slot < table.getSizeInventory(); slot++) {
             ItemStack stack = table.getStackInSlot(slot);
             if (stack.isEmpty()) {
                 continue;
             }
+            inputStacks++;
             if (net.edwin.mmcecomplement.compat.ae.AeNetworkCompat.appendPatternInput(stack, target)) continue;
             if (CompatMods.isAe2FcrCompatLoaded()
                     && Ae2FcrPatternCompat.appendFakeFluid(stack, target)) {
@@ -234,7 +246,22 @@ public class TileMEPatternProviderII extends MEPatternProvider {
 
         handleNewPatternII(patternDetails);
         machineCompleted = workMode != WorkModeSetting.CRAFTING_LOCK_MODE;
+        MMCEComplement.LOGGER.debug(
+            "Tier II pattern provider {} at {} accepted pattern slot {} with {} input stacks; target cache has {} item stacks",
+            getClass().getSimpleName(), getPos(),
+            findPatternSlot(patternDetails), inputStacks,
+            countNonEmptyStacks(target.getItemStackList()));
         return true;
+    }
+
+    private static int countNonEmptyStacks(List<ItemStack> stacks) {
+        int count = 0;
+        for (ItemStack stack : stacks) {
+            if (!stack.isEmpty()) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private boolean acceptsPatternII(ICraftingPatternDetails patternDetails) {
@@ -334,8 +361,24 @@ public class TileMEPatternProviderII extends MEPatternProvider {
     }
 
     private void returnHandlerToNetwork(InfItemFluidHandler target) {
+        int itemStacksBefore = countNonEmptyStacks(
+            target.getItemStackList());
+        int fluidStacksBefore = countNonEmptyFluids(
+            target.getFluidStackList());
+        if (itemStacksBefore == 0 && fluidStacksBefore == 0) {
+            return;
+        }
+        MMCEComplement.LOGGER.debug(
+            "Tier II pattern provider {} at {} returning cached inputs to ME: {} item stacks, {} fluid stacks",
+            getClass().getSimpleName(), getPos(), itemStacksBefore,
+            fluidStacksBefore);
         if (CompatMods.isAe2sLoaded()) {
             net.edwin.mmcecomplement.compat.ae.AeNetworkCompat.returnItems(this, target);
+            MMCEComplement.LOGGER.debug(
+                "Tier II pattern provider {} at {} finished the ME return; cache now has {} item stacks and {} fluid stacks",
+                getClass().getSimpleName(), getPos(),
+                countNonEmptyStacks(target.getItemStackList()),
+                countNonEmptyFluids(target.getFluidStackList()));
             return;
         }
         try {
@@ -374,8 +417,26 @@ public class TileMEPatternProviderII extends MEPatternProvider {
                 MekEngPatternCompat.returnGasesToNetwork(
                     target, proxy, source);
             }
+            MMCEComplement.LOGGER.debug(
+                "Tier II pattern provider {} at {} finished the ME return; cache now has {} item stacks and {} fluid stacks",
+                getClass().getSimpleName(), getPos(),
+                countNonEmptyStacks(target.getItemStackList()),
+                countNonEmptyFluids(target.getFluidStackList()));
         } catch (GridAccessException ignored) {
+            MMCEComplement.LOGGER.debug(
+                "Tier II pattern provider {} at {} could not return cached inputs because its ME grid is unavailable",
+                getClass().getSimpleName(), getPos());
         }
+    }
+
+    private static int countNonEmptyFluids(List<FluidStack> stacks) {
+        int count = 0;
+        for (FluidStack stack : stacks) {
+            if (stack != null && stack.amount > 0) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private <T extends IAEStack<T>> T insertToNetwork(IMEMonitor<T> inventory,

@@ -20,11 +20,12 @@ import hellfirepvp.modularmachinery.common.tiles.TileSmartInterface;
 import hellfirepvp.modularmachinery.common.tiles.base.TileMultiblockMachineController;
 import hellfirepvp.modularmachinery.common.util.SmartInterfaceData;
 import net.edwin.mmcecomplement.Tags;
+import net.edwin.mmcecomplement.MMCEComplement;
 import net.edwin.mmcecomplement.compat.CompatMods;
 import net.edwin.mmcecomplement.compat.ae2fc.Ae2FcrPatternCompat;
 import net.edwin.mmcecomplement.compat.mekeng.MekEngPatternCompat;
 import net.edwin.mmcecomplement.init.ModBlocks;
-import net.edwin.mmcecomplement.tile.PrioritySmartInterfaceProvider;
+import net.edwin.mmcecomplement.tile.ItemSourceSmartInterfaceProvider;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -57,10 +58,14 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
 
     private static final String TAG_SELECTED_TYPE = "dataInterfaceType";
     private static final String TAG_PATTERN_VALUES = "dataPatternValues";
+    private static final String TAG_CONFIGURED_PATTERN_VALUES =
+        "dataPatternValuesConfigured";
     private static final String TAG_BOUND_DATA = "dataPatternBindings";
     private static final int MAX_INTERFACE_TYPE_LENGTH = 128;
 
     private final float[] patternValues = new float[PATTERN_SLOTS];
+    private final boolean[] configuredPatternValues =
+        new boolean[PATTERN_SLOTS];
     private final boolean[] activePatternSlots = new boolean[PATTERN_SLOTS];
     private final List<SmartInterfaceData> boundData = new ArrayList<>();
     private final DataPatternInterfaceProvider primaryDataProvider;
@@ -115,16 +120,34 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
     @Nullable
     @Override
     public DataPatternInterfaceProvider getDataProviderForGroup(long groupId) {
-        return getWorkMode() == WorkModeSetting.ISOLATION_INPUT
-            ? dataProvidersByGroup.get(groupId)
-            : groupId == getGroupId() ? sharedDataProvider : null;
+        if (getWorkMode() == WorkModeSetting.ISOLATION_INPUT) {
+            return dataProvidersByGroup.get(groupId);
+        }
+        // MMCE merges an ungrouped (-1) input component into each recipe
+        // group, so the context key need not equal this provider's id.
+        return primaryDataProvider;
+    }
+
+    @Nullable
+    @Override
+    public MachineComponent<?> getPatternInputComponentForGroup(long groupId) {
+        if (getWorkMode() == WorkModeSetting.ISOLATION_INPUT) {
+            for (MachineComponent<?> component : getCombinationComponents()) {
+                if (component.getGroupID() == groupId) {
+                    return component;
+                }
+            }
+            return null;
+        }
+        MachineComponent<?> component = provideComponent();
+        return component != null && component.getGroupID() == groupId
+            ? component : null;
     }
 
     @Override
     public boolean isDataProviderActiveForGroup(long groupId) {
         if (getWorkMode() != WorkModeSetting.ISOLATION_INPUT) {
-            return groupId == getGroupId()
-                && (activeSharedPattern || !getInfHandler().isEmpty());
+            return activeSharedPattern || !getInfHandler().isEmpty();
         }
         DataPatternInterfaceProvider provider = dataProvidersByGroup.get(groupId);
         if (provider == null) {
@@ -142,6 +165,15 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
             && !((InfItemFluidHandler) container).isEmpty();
     }
 
+    @Nonnull
+    @Override
+    public java.util.Collection<MachineComponent<?>> provideComponents() {
+        // Keep the primary interface out of MMCE's group -1 merge; it is
+        // registered with the controller separately to preserve this input.
+        return getWorkMode() == WorkModeSetting.ISOLATION_INPUT
+            ? getCombinationComponents() : Collections.emptyList();
+    }
+
     @Nullable
     public DataPatternInterfaceProvider getDataProviderForSlot(int slot) {
         return slot >= 0 && slot < slotDataProviders.size()
@@ -151,12 +183,13 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
     @Nonnull
     public List<DataPatternInterfaceProvider> getDataProvidersForCurrentMode() {
         return getWorkMode() == WorkModeSetting.ISOLATION_INPUT
-            ? slotDataProviders : Collections.singletonList(sharedDataProvider);
+            ? slotDataProviders : Collections.singletonList(primaryDataProvider);
     }
 
     public float getPatternValue(int slot) {
         checkPatternSlot(slot);
-        return patternValues[slot];
+        return configuredPatternValues[slot]
+            ? patternValues[slot] : getDefaultPatternValue();
     }
 
     @Nullable
@@ -203,6 +236,7 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
             return false;
         }
         patternValues[slot] = value;
+        configuredPatternValues[slot] = true;
         if (normalized != null && !normalized.equals(selectedInterfaceType)) {
             selectedInterfaceType = normalized;
             replaceBoundTypes(normalized);
@@ -216,7 +250,14 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
     public boolean pushPattern(ICraftingPatternDetails patternDetails,
                                InventoryCrafting table) {
         int slot = findPatternSlot(patternDetails);
-        if (!isPatternSlot(slot) || table == null || isBusy()) {
+        boolean busy = isBusy();
+        boolean accepts = isPatternSlot(slot) && table != null
+            && !busy && acceptsDataPattern(patternDetails);
+        if (!accepts) {
+            MMCEComplement.LOGGER.debug(
+                "Tier II data provider at {} rejected pattern dispatch: slot={}, tablePresent={}, busy={}, active={}, powered={}, mode={}",
+                getPos(), slot, table != null, busy, isActive(), isPowered(),
+                getWorkMode());
             return false;
         }
         if (getWorkMode() == WorkModeSetting.ISOLATION_INPUT) {
@@ -238,6 +279,15 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
             }
         }
         return pushed;
+    }
+
+    private boolean acceptsDataPattern(ICraftingPatternDetails pattern) {
+        if (pattern.isCraftable() || !isActive() || !isPowered()) {
+            return false;
+        }
+        return getWorkMode() != WorkModeSetting.ENHANCED_BLOCKING_MODE
+            || getInfHandler().isEmpty() || currentPattern == null
+            || currentPattern.equals(pattern);
     }
 
     @Override
@@ -281,10 +331,24 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
     public void readProviderNBT(NBTTagCompound compound) {
         super.readProviderNBT(compound);
         Arrays.fill(patternValues, 0F);
+        Arrays.fill(configuredPatternValues, false);
         int[] encoded = compound.getIntArray(TAG_PATTERN_VALUES);
         for (int slot = 0; slot < Math.min(encoded.length, PATTERN_SLOTS); slot++) {
             float value = Float.intBitsToFloat(encoded[slot]);
             patternValues[slot] = Float.isFinite(value) ? value : 0F;
+        }
+        if (compound.hasKey(TAG_CONFIGURED_PATTERN_VALUES,
+            Constants.NBT.TAG_INT_ARRAY)) {
+            int[] configured = compound.getIntArray(
+                TAG_CONFIGURED_PATTERN_VALUES);
+            for (int slot = 0;
+                 slot < Math.min(configured.length, PATTERN_SLOTS); slot++) {
+                configuredPatternValues[slot] = configured[slot] != 0;
+            }
+        } else {
+            for (int slot = 0; slot < PATTERN_SLOTS; slot++) {
+                configuredPatternValues[slot] = patternValues[slot] != 0F;
+            }
         }
         selectedInterfaceType = normalizeType(
             compound.getString(TAG_SELECTED_TYPE));
@@ -301,10 +365,13 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
             compound.setString(TAG_SELECTED_TYPE, selectedInterfaceType);
         }
         int[] encoded = new int[PATTERN_SLOTS];
+        int[] configured = new int[PATTERN_SLOTS];
         for (int slot = 0; slot < PATTERN_SLOTS; slot++) {
             encoded[slot] = Float.floatToIntBits(patternValues[slot]);
+            configured[slot] = configuredPatternValues[slot] ? 1 : 0;
         }
         compound.setIntArray(TAG_PATTERN_VALUES, encoded);
+        compound.setIntArray(TAG_CONFIGURED_PATTERN_VALUES, configured);
         return compound;
     }
 
@@ -327,6 +394,11 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
         }
         for (float value : patternValues) {
             if (Float.floatToIntBits(value) != Float.floatToIntBits(0F)) {
+                return false;
+            }
+        }
+        for (boolean configured : configuredPatternValues) {
+            if (configured) {
                 return false;
             }
         }
@@ -365,13 +437,30 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
     }
 
     private void applyPatternValue(int slot) {
+        float value = getPatternValue(slot);
         for (SmartInterfaceData data : boundData) {
-            data.setValue(getPatternValue(slot));
+            data.setValue(value);
             notifyDataUpdate(data);
         }
         if (!boundData.isEmpty()) {
             markForUpdateSync();
         }
+    }
+
+    private float getDefaultPatternValue() {
+        for (SmartInterfaceData data : boundData) {
+            DynamicMachine machine = MachineRegistry.getRegistry()
+                .getMachine(data.getParent());
+            if (machine == null) {
+                continue;
+            }
+            hellfirepvp.modularmachinery.common.util.SmartInterfaceType type =
+                machine.getSmartInterfaceType(data.getType());
+            if (type != null) {
+                return type.getDefaultValue();
+            }
+        }
+        return 0F;
     }
 
     private boolean hasPendingCraftingInputs() {
@@ -411,9 +500,14 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
                             }
                         }
                     }
+                    if (!sharedCompleted && usesSharedProvider(
+                        requirement.components())) {
+                        sharedCompleted = true;
+                    }
                 }
             }
         }
+        boolean changed = false;
         synchronized (activePatternSlots) {
             for (int slot = 0; slot < PATTERN_SLOTS; slot++) {
                 if (!activePatternSlots[slot]) {
@@ -425,12 +519,35 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
                     && ((InfItemFluidHandler) container).isEmpty();
                 if (completed[slot] || empty) {
                     activePatternSlots[slot] = false;
+                    changed = true;
                 }
             }
         }
         if (activeSharedPattern && sharedCompleted) {
             activeSharedPattern = false;
+            changed = true;
         }
+        if (changed) {
+            markForUpdateSync();
+        }
+    }
+
+    private boolean usesSharedProvider(
+        List<ProcessingComponent<?>> components) {
+        for (ProcessingComponent<?> processing : components) {
+            Object provided = processing.getProvidedComponent();
+            if (provided == primaryDataProvider
+                || provided == sharedDataProvider
+                || provided == getInfHandler()) {
+                return true;
+            }
+            MachineComponent<?> component = processing.getComponent();
+            if (component != null && component.getGroupID() == getGroupId()
+                && component.getContainerProvider() == getInfHandler()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean pruneInvalidBindings() {
@@ -616,7 +733,7 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
 
     public static final class DataPatternInterfaceProvider
         extends TileSmartInterface.SmartInterfaceProvider
-        implements PrioritySmartInterfaceProvider {
+        implements ItemSourceSmartInterfaceProvider {
 
         private final TileMEDataPatternProviderII owner;
         private final long groupId;
@@ -631,6 +748,15 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
             this.groupId = groupId;
             this.patternSlot = patternSlot;
             this.activeOnly = activeOnly;
+        }
+
+        @Override
+        public Object getItemSource() {
+            if (patternSlot >= 0) {
+                return owner.getCombinationComponents().get(patternSlot)
+                    .getContainerProvider();
+            }
+            return owner.getInfHandler();
         }
 
         @Override
@@ -679,19 +805,15 @@ public class TileMEDataPatternProviderII extends TileMEPatternProviderII
 
         @Override
         public long getGroupID() {
-            return patternSlot < 0 ? owner.getGroupId() : groupId;
-        }
-
-        @Override
-        public boolean isPriorityActive() {
-            return !activeOnly
-                || owner.isDataProviderActiveForGroup(getGroupID());
+            if (patternSlot >= 0) {
+                return groupId;
+            }
+            return activeOnly ? owner.getGroupId() : -1L;
         }
 
         @Nullable
         private SmartInterfaceData view(@Nullable SmartInterfaceData data) {
-            if (data == null || activeOnly
-                && !owner.isDataProviderActiveForGroup(getGroupID())) {
+            if (data == null) {
                 return null;
             }
             if (patternSlot < 0) {

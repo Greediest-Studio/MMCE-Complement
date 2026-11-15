@@ -6,15 +6,22 @@ import hellfirepvp.modularmachinery.common.crafting.ComponentType;
 import hellfirepvp.modularmachinery.common.lib.ComponentTypesMM;
 import hellfirepvp.modularmachinery.common.machine.IOType;
 import hellfirepvp.modularmachinery.common.machine.MachineComponent;
-import hellfirepvp.modularmachinery.common.tiles.TileItemInputBus;
 import hellfirepvp.modularmachinery.common.tiles.TileSmartInterface;
 import hellfirepvp.modularmachinery.common.tiles.base.TileMultiblockMachineController;
+import hellfirepvp.modularmachinery.common.tiles.base.MachineComponentTile;
+import hellfirepvp.modularmachinery.common.tiles.base.TileItemBus;
 import hellfirepvp.modularmachinery.common.util.SmartInterfaceData;
 import hellfirepvp.modularmachinery.common.util.HybridTank;
+import hellfirepvp.modularmachinery.common.util.IOInventory;
+import hellfirepvp.modularmachinery.common.util.ItemUtils;
+import hellfirepvp.modularmachinery.common.base.Mods;
+import github.kasuminova.mmce.common.tile.base.MEItemBus;
+import github.kasuminova.mmce.common.tile.MEPatternProvider;
 import net.edwin.mmcecomplement.block.prop.DataInputAssemblyTier;
 import net.edwin.mmcecomplement.config.ModConfig;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -26,6 +33,9 @@ import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.fluids.capability.FluidTankProperties;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidTankProperties;
+import net.minecraftforge.items.CapabilityItemHandler;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -40,8 +50,11 @@ import java.util.List;
  * components are registered separately by the controller/context mixins so
  * every input belongs to the same recipe group.
  */
-public class TileDataItemInputHatch extends TileItemInputBus
-    implements IFluidHandler {
+public class TileDataItemInputHatch extends TileItemBus
+    implements MachineComponentTile, IFluidHandler {
+
+    private static final int MIN_WORK_DELAY = 5;
+    private static final int MAX_WORK_DELAY = 60;
 
     private static final String TAG_BOUND_DATA = "boundData";
     private static final String TAG_TANK_PREFIX = "fluidTank";
@@ -50,6 +63,23 @@ public class TileDataItemInputHatch extends TileItemInputBus
     private final List<SmartInterfaceData> boundData = new ArrayList<>();
     private final DataItemInterfaceProvider dataProvider =
         new DataItemInterfaceProvider(this);
+    /**
+     * MMCE's TileItemInputBus creates this component through a package-private
+     * anonymous class. Foundation can reject that nested class while loading
+     * optional Mekanism tiles, so keep an explicit provider here.
+     */
+    private final MachineComponent.ItemBus itemInputProvider =
+        new MachineComponent.ItemBus(IOType.INPUT) {
+            @Override
+            public IItemHandlerModifiable getContainerProvider() {
+                return TileDataItemInputHatch.this.getInventory();
+            }
+
+            @Override
+            public long getGroupID() {
+                return TileDataItemInputHatch.this.getGroupId();
+            }
+        };
     protected HybridTank[] tanks;
     private DataInputAssemblyTier tier;
     private int perTankCapacity;
@@ -97,6 +127,96 @@ public class TileDataItemInputHatch extends TileItemInputBus
         return tier;
     }
 
+    @Override
+    public MachineComponent.ItemBus provideComponent() {
+        return itemInputProvider;
+    }
+
+    @Override
+    public boolean canGroupInput() {
+        return true;
+    }
+
+    /**
+     * Pulls items from adjacent inventories. This is the small input-bus
+     * portion that cannot be inherited from MMCE's TileItemInputBus because
+     * that class references a missing anonymous component class in the target
+     * runtime.
+     */
+    private boolean pullAdjacentItems() {
+        boolean changed = false;
+        for (EnumFacing facing : EnumFacing.VALUES) {
+            TileEntity adjacent = getWorld().getTileEntity(
+                getPos().offset(facing));
+            if (adjacent == null || adjacent instanceof TileItemBus) {
+                continue;
+            }
+            if (Mods.AE2.isPresent()
+                && (adjacent instanceof MEItemBus
+                    || adjacent instanceof MEPatternProvider)) {
+                continue;
+            }
+            IItemHandler handler = adjacent.getCapability(
+                CapabilityItemHandler.ITEM_HANDLER_CAPABILITY,
+                facing.getOpposite());
+            if (handler != null && pullFromExternal(handler)) {
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private synchronized boolean pullFromExternal(IItemHandler external) {
+        boolean changed = false;
+        for (int externalSlot = 0;
+             externalSlot < external.getSlots(); externalSlot++) {
+            ItemStack incoming = external.getStackInSlot(externalSlot);
+            if (incoming.isEmpty()) {
+                continue;
+            }
+            for (int slot = 0; slot < inventory.getSlots(); slot++) {
+                ItemStack stored = inventory.getStackInSlot(slot);
+                int amount = Math.min(incoming.getCount(),
+                    incoming.getMaxStackSize());
+                if (stored.isEmpty()) {
+                    ItemStack extracted = external.extractItem(
+                        externalSlot, amount, false);
+                    if (!extracted.isEmpty()) {
+                        inventory.setStackInSlot(slot, extracted);
+                        changed = true;
+                    }
+                } else if (stored.getCount() < stored.getMaxStackSize()
+                    && ItemUtils.matchStacks(stored, incoming)) {
+                    int transfer = Math.min(amount,
+                        stored.getMaxStackSize() - stored.getCount());
+                    ItemStack extracted = external.extractItem(
+                        externalSlot, transfer, false);
+                    if (!extracted.isEmpty()) {
+                        inventory.setStackInSlot(slot,
+                            ItemUtils.copyStackWithSize(stored,
+                                stored.getCount() + extracted.getCount()));
+                        changed = true;
+                    }
+                }
+                if (external.getStackInSlot(externalSlot).isEmpty()) {
+                    break;
+                }
+            }
+        }
+        return changed;
+    }
+
+    @Override
+    public IOInventory buildInventory(
+        hellfirepvp.modularmachinery.common.tiles.base.TileInventory owner,
+        int size) {
+        int[] slots = new int[size];
+        for (int index = 0; index < size; index++) {
+            slots[index] = index;
+        }
+        return new IOInventory(owner, slots, new int[0]);
+    }
+
     @Nonnull
     public DataItemInterfaceProvider getDataProvider() {
         return dataProvider;
@@ -132,8 +252,18 @@ public class TileDataItemInputHatch extends TileItemInputBus
 
     @Override
     public void doRestrictedTick() {
-        super.doRestrictedTick();
-        if (getWorld().isRemote || ticksExisted % 20 != 0 || boundData.isEmpty()) {
+        boolean ready = !getWorld().isRemote
+            && canWork(MIN_WORK_DELAY, MAX_WORK_DELAY);
+        if (ready) {
+            if (pullAdjacentItems()) {
+                incrementSuccessCounter(MAX_WORK_DELAY, MIN_WORK_DELAY);
+                markNoUpdate();
+            } else {
+                decrementSuccessCounter();
+            }
+        }
+        if (getWorld().isRemote || ticksExisted % 20 != 0
+            || boundData.isEmpty()) {
             return;
         }
 
@@ -333,7 +463,8 @@ public class TileDataItemInputHatch extends TileItemInputBus
     /** Smart-interface provider backed by this combined hatch's own NBT. */
     public static final class DataItemInterfaceProvider
         extends TileSmartInterface.SmartInterfaceProvider
-        implements PrioritySmartInterfaceProvider {
+        implements PrioritySmartInterfaceProvider,
+            ItemSourceSmartInterfaceProvider {
 
         private final TileDataItemInputHatch owner;
 
@@ -347,6 +478,11 @@ public class TileDataItemInputHatch extends TileItemInputBus
 
         public TileDataItemInputHatch getOwner() {
             return owner;
+        }
+
+        @Override
+        public Object getItemSource() {
+            return owner.getInventory();
         }
 
         @Nullable
