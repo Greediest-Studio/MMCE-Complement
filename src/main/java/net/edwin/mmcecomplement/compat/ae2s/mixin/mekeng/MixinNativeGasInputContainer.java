@@ -1,5 +1,6 @@
 package net.edwin.mmcecomplement.compat.ae2s.mixin.mekeng;
 
+import github.formlessdragon.appcompat.common.container.mmce.ContainerMEGasInputBus;
 import github.kasuminova.mmce.common.tile.MEGasInputBus;
 import net.edwin.mmcecomplement.compat.ae.tile.TileMEGasInventoryInputBus;
 import org.spongepowered.asm.mixin.Final;
@@ -10,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Keep the inventory variant's buffer intact while its native GUI is open. */
-@Mixin(targets = "github.formlessdragon.appcompat.common.container.mmce.ContainerMEGasInputBus", remap = false)
+@Mixin(value = ContainerMEGasInputBus.class, remap = false)
 public abstract class MixinNativeGasInputContainer {
     @Shadow @Final private MEGasInputBus owner;
     @Shadow public int capacity;

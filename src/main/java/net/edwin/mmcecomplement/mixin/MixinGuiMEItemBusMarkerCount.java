@@ -3,6 +3,7 @@ package net.edwin.mmcecomplement.mixin;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.client.render.StackSizeRenderer;
 import appeng.container.slot.SlotFake;
+import github.kasuminova.mmce.client.gui.GuiMEItemBus;
 import github.kasuminova.mmce.common.container.ContainerMEItemInputBus;
 import net.edwin.mmcecomplement.compat.ae.gui.ContainerMEInputAssembly;
 import net.edwin.mmcecomplement.compat.ae.tile.MEInventoryInputBus;
@@ -19,8 +20,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Hides only fake-slot quantities while preserving stored-item amounts. */
-@Mixin(targets = "github.kasuminova.mmce.client.gui.GuiMEItemBus",
-    remap = false)
+@Mixin(value = GuiMEItemBus.class, remap = false)
 public abstract class MixinGuiMEItemBusMarkerCount extends GuiContainer {
     @Unique
     private boolean mmceComplement$hideCurrentSlotCount;

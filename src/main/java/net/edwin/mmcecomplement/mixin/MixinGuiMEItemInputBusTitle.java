@@ -1,5 +1,6 @@
 package net.edwin.mmcecomplement.mixin;
 
+import github.kasuminova.mmce.client.gui.GuiMEItemInputBus;
 import github.kasuminova.mmce.common.container.ContainerMEItemInputBus;
 import appeng.core.localization.GuiText;
 import net.edwin.mmcecomplement.compat.ae.tile.TileMEOreDictInputBus;
@@ -14,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Replaces only the ore-dictionary bus title in MMCE's shared input GUI. */
-@Mixin(targets = "github.kasuminova.mmce.client.gui.GuiMEItemInputBus", remap = false)
+@Mixin(value = GuiMEItemInputBus.class, remap = false)
 public abstract class MixinGuiMEItemInputBusTitle extends GuiContainer {
     protected MixinGuiMEItemInputBusTitle(Container inventorySlotsIn) {
         super(inventorySlotsIn);

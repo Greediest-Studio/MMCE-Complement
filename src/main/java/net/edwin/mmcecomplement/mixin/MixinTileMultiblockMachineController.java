@@ -5,6 +5,7 @@ import github.kasuminova.mmce.common.upgrade.SimpleMachineUpgrade;
 import github.kasuminova.mmce.common.upgrade.UpgradeType;
 import github.kasuminova.mmce.common.machine.component.MachineComponentProxyRegistry;
 import github.kasuminova.mmce.common.event.Phase;
+import hellfirepvp.modularmachinery.ModularMachinery;
 import hellfirepvp.modularmachinery.common.machine.DynamicMachine;
 import hellfirepvp.modularmachinery.common.machine.IOType;
 import hellfirepvp.modularmachinery.common.machine.TaggedPositionBlockArray;
@@ -17,6 +18,7 @@ import hellfirepvp.modularmachinery.common.crafting.helper.RecipeCraftingContext
 import hellfirepvp.modularmachinery.common.lib.RequirementTypesMM;
 import hellfirepvp.modularmachinery.common.modifier.RecipeModifier;
 import hellfirepvp.modularmachinery.common.tiles.base.TileMultiblockMachineController;
+import hellfirepvp.modularmachinery.common.tiles.base.TileMultiblockMachineController.WorkMode;
 import hellfirepvp.modularmachinery.common.tiles.base.MachineComponentTile;
 import net.edwin.mmcecomplement.attachment.AttachmentController;
 import net.edwin.mmcecomplement.event.AttachmentBlockEvents;
@@ -143,6 +145,9 @@ public abstract class MixinTileMultiblockMachineController
 
     @Shadow
     protected int lastStructureCheckTick;
+
+    @Shadow
+    protected WorkMode workMode;
 
     @Shadow
     protected Map<String, List<MachineUpgrade>> foundUpgrades;
@@ -659,7 +664,7 @@ public abstract class MixinTileMultiblockMachineController
         // Attachment blocks are appended after MMCE's native structure pass.
         // Run the same casing-color propagation once the combined pattern is
         // published so their ColorableMachineTile state matches the machine.
-        distributeCasingColor();
+        mmceComplement$distributeCasingColorSync();
         if (CompatMods.isAeItemCompatLoaded()) {
             MEConnectionShareManager.scheduleRefresh(
                 (TileMultiblockMachineController) (Object) this);
@@ -1053,7 +1058,7 @@ public abstract class MixinTileMultiblockMachineController
                 != RecipeRegistry.registeredRecipeCount()) {
             mmceComplement$rebuildModuleRecipeConditionCache();
         }
-        distributeCasingColor();
+        mmceComplement$distributeCasingColorSync();
         // An unloaded module area cannot be matched yet. Keep the cache on
         // its normal 40 tick cadence instead of rematching every tick; once
         // the chunk is loaded the next fallback pass observes it within two
@@ -1061,6 +1066,16 @@ public abstract class MixinTileMultiblockMachineController
         // replacements.
         mmceComplement$attachmentCheckCache.markRefreshed(
             worldTime, true);
+    }
+
+    @Unique
+    private void mmceComplement$distributeCasingColorSync() {
+        // 与 MMCE 原生染色路径保持一致：异步结构检查不能直接更新世界。
+        if (workMode == WorkMode.SYNC) {
+            distributeCasingColor();
+        } else {
+            ModularMachinery.EXECUTE_MANAGER.addSyncTask(this::distributeCasingColor);
+        }
     }
 
     @Unique

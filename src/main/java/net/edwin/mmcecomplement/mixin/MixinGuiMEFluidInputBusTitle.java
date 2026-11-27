@@ -1,6 +1,7 @@
 package net.edwin.mmcecomplement.mixin;
 
 import appeng.core.localization.GuiText;
+import github.kasuminova.mmce.client.gui.GuiMEFluidInputBus;
 import github.kasuminova.mmce.common.container.ContainerMEFluidInputBus;
 import net.edwin.mmcecomplement.compat.ae.tile.TileMEFluidInventoryInputBus;
 import net.minecraft.client.gui.inventory.GuiContainer;
@@ -12,8 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Replaces the title of the full-inventory ME fluid input bus. */
-@Mixin(targets = "github.kasuminova.mmce.client.gui.GuiMEFluidInputBus",
-    remap = false)
+@Mixin(value = GuiMEFluidInputBus.class, remap = false)
 public abstract class MixinGuiMEFluidInputBusTitle extends GuiContainer {
     protected MixinGuiMEFluidInputBusTitle(Container inventorySlotsIn) {
         super(inventorySlotsIn);

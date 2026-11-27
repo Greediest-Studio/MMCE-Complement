@@ -1,5 +1,6 @@
 package net.edwin.mmcecomplement.mixin;
 
+import hellfirepvp.modularmachinery.common.tiles.base.TileEnergyHatch;
 import hellfirepvp.modularmachinery.common.util.IEnergyHandler;
 import net.edwin.mmcecomplement.redstone.EnergyHatchRedstoneLevel;
 import net.minecraft.tileentity.TileEntity;
@@ -12,8 +13,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  * MMCE's optional RedstoneHelper class. Only the helper call is redirected;
  * TileEnergyHatch's comparator/update bookkeeping remains native.
  */
-@Mixin(targets = "hellfirepvp.modularmachinery.common.tiles.base.TileEnergyHatch",
-       remap = false)
+@Mixin(value = TileEnergyHatch.class, remap = false)
 public abstract class MixinTileEnergyHatchRedstoneCompat {
 
     @Redirect(
