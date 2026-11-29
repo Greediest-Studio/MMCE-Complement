@@ -24,10 +24,6 @@ public final class SeasonIngredientRenderer
                        @Nullable SeasonIngredient ingredient) {
         if (ingredient == null) return;
         Gui.drawRect(x, y, x + 16, y + 16, color(ingredient));
-        String initial = ingredient.getSeason().name().substring(0, 1);
-        minecraft.fontRenderer.drawStringWithShadow(initial,
-            x + 8 - minecraft.fontRenderer.getStringWidth(initial) / 2,
-            y + 4, 0xFFFFFF);
     }
 
     @Override
