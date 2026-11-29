@@ -18,6 +18,7 @@ import org.apache.logging.log4j.Logger;
     dependencies = "required-after:modularmachinery;"
         + "after:appliedenergistics2;after:ae2;"
         + "after:modularmachineryaddons;"
+        + "after:sereneseasons;"
         + "after:theoneprobe;"
         + "after:geckolib3;after:fluxnetworks;after:crazyae;"
         + "after:mekanism;after:mekeng;after:ae2fc;"

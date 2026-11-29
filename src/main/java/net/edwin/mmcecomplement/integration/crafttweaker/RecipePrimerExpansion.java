@@ -4,7 +4,9 @@ import crafttweaker.annotations.ZenRegister;
 import hellfirepvp.modularmachinery.common.integration.crafttweaker.RecipePrimer;
 import net.edwin.mmcecomplement.attachment.ModuleRecipeConditions;
 import net.edwin.mmcecomplement.attachment.ModuleRecipeData;
+import net.edwin.mmcecomplement.compat.CompatMods;
 import net.edwin.mmcecomplement.mechannel.RequirementMEChannel;
+import net.edwin.mmcecomplement.season.RequirementSeason;
 import stanhebben.zenscript.annotations.ZenExpansion;
 import stanhebben.zenscript.annotations.ZenMethod;
 
@@ -21,6 +23,18 @@ public final class RecipePrimerExpansion {
     public static RecipePrimer addMEChannelInput(RecipePrimer primer,
                                                   int amount) {
         primer.appendComponent(new RequirementMEChannel(amount));
+        return primer;
+    }
+
+    /** Restricts the recipe to one of Serene Seasons' four main seasons. */
+    @ZenMethod
+    public static RecipePrimer addSeasonInput(RecipePrimer primer,
+                                               String season) {
+        if (!CompatMods.isSereneSeasonsLoaded()) {
+            throw new IllegalStateException(
+                "addSeasonInput requires Serene Seasons");
+        }
+        primer.appendComponent(new RequirementSeason(season));
         return primer;
     }
 

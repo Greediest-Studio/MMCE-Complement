@@ -18,6 +18,7 @@ class OptionalDependencyClassLoadingTest {
         assertMissing(loader, "dev.beecube31.crazyae2.core.CrazyAE");
         assertMissing(loader,
             "com.mekeng.github.common.me.storage.IGasStorageChannel");
+        assertMissing(loader, "sereneseasons.api.season.SeasonHelper");
 
         assertLoadable(loader, "net.edwin.mmcecomplement.MMCEComplement");
         assertLoadable(loader,
@@ -87,6 +88,7 @@ class OptionalDependencyClassLoadingTest {
             assertFalse(constants.contains("com/mekeng"), className);
             assertFalse(constants.contains("mekanism/api"), className);
             assertFalse(constants.contains("kport/modularmagic"), className);
+            assertFalse(constants.contains("sereneseasons/api"), className);
         }
     }
 }

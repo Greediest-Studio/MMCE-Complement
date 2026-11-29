@@ -352,3 +352,12 @@ recipe
 - `moduleList` 适合动态 GUI/诊断，配方判定直接使用 `withModule`/`withoutModule`。
 - 不要把 `as-upgrade` 与 `hasModule` 混为一谈：`as-upgrade=false` 只关闭同名升级，不会阻止模块本身生效。
 - `addMEChannelInput`、红石注册和控制器红石 API 都应使用稳定名称；发布后修改名称会使旧机器 GUI 标签和脚本不再对应。
+## 静谧四季：季节输入
+
+安装静谧四季后，机器结构可使用 `mmce_complement:season_detector_hatch` 检测当前主季节。配方通过 `RecipePrimer` 的扩展方法添加季节条件：
+
+```zenscript
+recipe.addSeasonInput("spring");
+```
+
+参数不区分大小写，可使用 `spring`、`summer`、`autumn`、`winter`。该条件不消耗物品，只在存在季节检测仓且当前季节匹配时允许配方运行。未安装静谧四季时，方块、组件和配方需求类型均不会注册。

@@ -357,3 +357,11 @@ gui.mmce_complement.storage.unformed=Structure is not formed
 
 tile.mmce_complement.ae_storage_access_port.name=ME Storage Access Port
 tile.mmce_complement.storage_interaction_assembly.name=Storage Interaction Assembly
+tile.mmce_complement.season_detector_hatch.name=Season Detector Hatch
+component.missing.mmce_complement.season.input=Season Detector Hatch missing from structure
+craftcheck.failure.mmce_complement.season.mismatch=The current season does not match the recipe
+season.mmce_complement.spring=Spring
+season.mmce_complement.summer=Summer
+season.mmce_complement.autumn=Autumn
+season.mmce_complement.winter=Winter
+jei.mmce_complement.season.required=Required season: %s

@@ -221,6 +221,10 @@ public final class RegistryEvents {
         event.getRegistry().register(ModMEChannelTypes.COMPONENT);
         event.getRegistry().register(ModMEChannelTypes.SHARE_COMPONENT);
         event.getRegistry().register(ModMEChannelTypes.STORAGE_ACCESS_COMPONENT);
+        if (CompatMods.isSereneSeasonsLoaded()) {
+            event.getRegistry().register(
+                net.edwin.mmcecomplement.season.ModSeasonTypes.COMPONENT);
+        }
     }
 
     @SubscribeEvent
@@ -228,6 +232,10 @@ public final class RegistryEvents {
     public static void onRequirementTypeRegister(RegistryEvent.Register event) {
         if (event.getGenericType() == RequirementType.class) {
             if (CompatMods.isAeItemCompatLoaded()) event.getRegistry().register(ModMEChannelTypes.REQUIREMENT);
+            if (CompatMods.isSereneSeasonsLoaded()) {
+                event.getRegistry().register(
+                    net.edwin.mmcecomplement.season.ModSeasonTypes.REQUIREMENT);
+            }
             CatalystTypes.register(event.getRegistry());
         }
     }
@@ -553,6 +561,9 @@ public final class RegistryEvents {
         if (CompatMods.isMMCEAddonsLoaded()) {
             registerMMCEAddonBlocks(event);
         }
+        if (CompatMods.isSereneSeasonsLoaded()) {
+            registerSereneSeasonsBlock(event);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -567,6 +578,9 @@ public final class RegistryEvents {
 
         if (CompatMods.isMMCEAddonsLoaded()) {
             registerMMCEAddonItems(event);
+        }
+        if (CompatMods.isSereneSeasonsLoaded()) {
+            registerMachineBlock(event, ModBlocks.SEASON_DETECTOR_HATCH);
         }
 
         if (CompatMods.isFluxCompatLoaded()) {
@@ -904,6 +918,28 @@ public final class RegistryEvents {
         }
     }
 
+    /** Keeps Serene Seasons symbols out of this always-loaded subscriber. */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void registerSereneSeasonsBlock(
+        RegistryEvent.Register<Block> event) {
+        try {
+            Block block = (Block) Class.forName(
+                "net.edwin.mmcecomplement.compat.sereneseasons.block.BlockSeasonDetectorHatch")
+                .getDeclaredConstructor().newInstance();
+            ResourceLocation id = new ResourceLocation(
+                Tags.MOD_ID, "season_detector_hatch");
+            block.setRegistryName(id);
+            event.getRegistry().register(block);
+            ModBlocks.SEASON_DETECTOR_HATCH = block;
+            GameRegistry.registerTileEntity((Class) Class.forName(
+                "net.edwin.mmcecomplement.compat.sereneseasons.tile.TileSeasonDetectorHatch"),
+                id);
+        } catch (ReflectiveOperationException | ClassCastException e) {
+            throw new IllegalStateException(
+                "Serene Seasons detector registration failed", e);
+        }
+    }
+
     private static void registerMachineBlock(RegistryEvent.Register<Item> event, Block block) {
         ItemBlockMachineComponent item = new ItemBlockMachineComponent(block);
         item.setRegistryName(block.getRegistryName());
@@ -932,6 +968,9 @@ public final class RegistryEvents {
                 new ModelResourceLocation(ModItems.MECHANICAL_BINDING_TOOL.getRegistryName(), "inventory"));
             registerBlockItemModel(ModBlocks.CONFIGURABLE_BIOME_PROVIDER);
             registerBlockItemModel(ModBlocks.CONFIGURABLE_DIMENSION_PROVIDER);
+        }
+        if (CompatMods.isSereneSeasonsLoaded()) {
+            registerBlockItemModel(ModBlocks.SEASON_DETECTOR_HATCH);
         }
         if (CompatMods.isFluxCompatLoaded()) {
             registerBlockItemModel(ModBlocks.FLUX_INPUT_HATCH);

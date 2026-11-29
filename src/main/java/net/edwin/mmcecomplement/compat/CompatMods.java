@@ -13,6 +13,7 @@ public final class CompatMods {
     public static final String MODID_AE2FCR = "ae2fc";
     public static final String MODID_MMCE_ADDONS = "modularmachineryaddons";
     public static final String MODID_TOP = "theoneprobe";
+    public static final String MODID_SERENE_SEASONS = "sereneseasons";
 
     private static Boolean fluxCompatLoaded;
     private static Boolean mekanismCompatLoaded;
@@ -53,6 +54,12 @@ public final class CompatMods {
     public static boolean isTopLoaded() {
         return Loader.isModLoaded(MODID_TOP)
                 && classExists("mcjty.theoneprobe.api.ITheOneProbe");
+    }
+
+    public static boolean isSereneSeasonsLoaded() {
+        return Loader.isModLoaded(MODID_SERENE_SEASONS)
+            && classExists("sereneseasons.api.season.SeasonHelper")
+            && classExists("sereneseasons.api.season.ISeasonState");
     }
 
     public static boolean isAeEnergyCompatLoaded() {

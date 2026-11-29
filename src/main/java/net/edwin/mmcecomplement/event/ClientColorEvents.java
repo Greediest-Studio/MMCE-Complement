@@ -40,6 +40,7 @@ public final class ClientColorEvents {
             registerBlock(event, ModBlocks.CONFIGURABLE_BIOME_PROVIDER);
             registerBlock(event, ModBlocks.CONFIGURABLE_DIMENSION_PROVIDER);
         }
+        registerBlock(event, ModBlocks.SEASON_DETECTOR_HATCH);
         registerBlock(event, ModBlocks.MACHINE_GLASS);
         registerBlock(event, ModBlocks.BLOCK_CASING);
         registerBlock(event, ModBlocks.THREAD_HATCH);
@@ -100,6 +101,7 @@ public final class ClientColorEvents {
             registerItem(event, ModBlocks.CONFIGURABLE_BIOME_PROVIDER);
             registerItem(event, ModBlocks.CONFIGURABLE_DIMENSION_PROVIDER);
         }
+        registerItem(event, ModBlocks.SEASON_DETECTOR_HATCH);
         registerItem(event, ModBlocks.MACHINE_GLASS);
         registerItem(event, ModBlocks.BLOCK_CASING);
         registerItem(event, ModBlocks.THREAD_HATCH);

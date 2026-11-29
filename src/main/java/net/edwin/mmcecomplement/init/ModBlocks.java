@@ -90,6 +90,7 @@ public final class ModBlocks {
     public static BlockMEPatternProviderII ME_PATTERN_PROVIDER_II;
     public static Block CONFIGURABLE_BIOME_PROVIDER;
     public static Block CONFIGURABLE_DIMENSION_PROVIDER;
+    public static Block SEASON_DETECTOR_HATCH;
 
     private ModBlocks() {}
 }

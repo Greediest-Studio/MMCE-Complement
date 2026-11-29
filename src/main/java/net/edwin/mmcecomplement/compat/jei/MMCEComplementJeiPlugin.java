@@ -8,6 +8,10 @@ import mezz.jei.api.ingredients.IModIngredientRegistration;
 import net.edwin.mmcecomplement.compat.jei.mechannel.MEChannelIngredient;
 import net.edwin.mmcecomplement.compat.jei.mechannel.MEChannelIngredientHelper;
 import net.edwin.mmcecomplement.compat.jei.mechannel.MEChannelIngredientRenderer;
+import net.edwin.mmcecomplement.compat.CompatMods;
+import net.edwin.mmcecomplement.compat.jei.season.SeasonIngredient;
+import net.edwin.mmcecomplement.compat.jei.season.SeasonIngredientHelper;
+import net.edwin.mmcecomplement.compat.jei.season.SeasonIngredientRenderer;
 import net.edwin.mmcecomplement.gui.GuiFilteredFluidOutputHatch;
 import net.edwin.mmcecomplement.gui.GuiFilteredItemOutputHatch;
 import net.minecraft.item.ItemStack;
@@ -26,6 +30,11 @@ public class MMCEComplementJeiPlugin implements IModPlugin {
         registry.register(() -> MEChannelIngredient.class,
             Collections.emptyList(), MEChannelIngredientHelper.INSTANCE,
             MEChannelIngredientRenderer.INSTANCE);
+        if (CompatMods.isSereneSeasonsLoaded()) {
+            registry.register(() -> SeasonIngredient.class,
+                Collections.emptyList(), SeasonIngredientHelper.INSTANCE,
+                SeasonIngredientRenderer.INSTANCE);
+        }
     }
 
     @Override
