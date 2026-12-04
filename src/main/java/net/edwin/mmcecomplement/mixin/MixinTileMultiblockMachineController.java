@@ -57,6 +57,7 @@ import net.edwin.mmcecomplement.tile.TileRedstoneInterfaceHatch;
 import net.edwin.mmcecomplement.tile.TileRedstoneSignalInputHatch;
 import net.edwin.mmcecomplement.tile.TileRedstoneSignalOutputHatch;
 import net.edwin.mmcecomplement.compat.ae.tile.MEConnectionShareManager;
+import net.edwin.mmcecomplement.attachment.LoadedHatchChunks;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.nbt.NBTTagCompound;
@@ -68,6 +69,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.gen.structure.StructureBoundingBox;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -273,7 +275,10 @@ public abstract class MixinTileMultiblockMachineController
             (TileMultiblockMachineController) (Object) this;
         if (!mmceComplement$redstoneControlHatchesInitialized
             && foundPattern != null) {
-            mmceComplement$refreshRedstoneControlHatches(controller);
+            LoadedHatchChunks chunks = mmceComplement$captureHatchChunks(controller);
+            if (chunks != null) {
+                mmceComplement$refreshRedstoneControlHatches(controller, chunks);
+            }
         }
         if (mmceComplement$redstoneControlHatches.isEmpty()) {
             return;
@@ -285,16 +290,7 @@ public abstract class MixinTileMultiblockMachineController
         BlockPos controllerPos = controller.getPos();
         for (BlockPos relativePos : mmceComplement$redstoneControlHatches) {
             BlockPos hatchPos = controllerPos.add(relativePos);
-            // getTileEntity lazily creates a tile for blocks whose chunk data
-            // has not been materialized yet.  The structure can contain
-            // third-party blocks (including MMCE ME buses) that are not
-            // relevant to this scan; forcing their construction here can
-            // expose optional/invalid classes during a controller tick.
-            if (!mmceComplement$isBlockAt(world, hatchPos,
-                ModBlocks.REDSTONE_CONTROL_HATCH)) {
-                continue;
-            }
-            TileEntity tile = world.getTileEntity(hatchPos);
+            TileEntity tile = mmceComplement$loadedTile(world, hatchPos);
             if (tile instanceof TileRedstoneControlHatch) {
                 int shutdownPower = ((TileRedstoneControlHatch) tile)
                     .getShutdownPower();
@@ -394,10 +390,7 @@ public abstract class MixinTileMultiblockMachineController
         BlockPos controllerPos = controller.getPos();
         for (BlockPos relativePos : mmceComplement$redstoneInputHatches) {
             BlockPos hatchPos = controllerPos.add(relativePos);
-            if (!mmceComplement$isRedstoneInputBlock(world, hatchPos)) {
-                continue;
-            }
-            TileEntity tile = world.getTileEntity(hatchPos);
+            TileEntity tile = mmceComplement$loadedTile(world, hatchPos);
             if (tile instanceof TileRedstoneSignalInputHatch
                 && name.equals(((TileRedstoneSignalInputHatch) tile)
                     .getSelectedName())) {
@@ -565,10 +558,7 @@ public abstract class MixinTileMultiblockMachineController
                 continue;
             }
             BlockPos position = controller.getPos().add(entry.getKey());
-            if (!controller.getWorld().isBlockLoaded(position)) {
-                continue;
-            }
-            TileEntity tile = controller.getWorld().getTileEntity(position);
+            TileEntity tile = mmceComplement$loadedTile(controller.getWorld(), position);
             if (tile != null && (tile instanceof MachineComponentTile
                 || MachineComponentProxyRegistry.INSTANCE.proxy(tile) != null)) {
                 // A module descriptor can have been cached before its addon
@@ -651,23 +641,22 @@ public abstract class MixinTileMultiblockMachineController
     @Inject(method = "updateComponents", at = @At("RETURN"))
     private void mmceComplement$finishAttachmentComponents(CallbackInfo ci) {
         mmceComplement$rebuildSyntheticUpgrades();
-        mmceComplement$refreshOverclockHatches(
-            (TileMultiblockMachineController) (Object) this);
-        mmceComplement$refreshAcceleratorHatches(
-            (TileMultiblockMachineController) (Object) this);
-        mmceComplement$refreshBatchHatches(
-            (TileMultiblockMachineController) (Object) this);
-        mmceComplement$refreshRedstoneControlHatches(
-            (TileMultiblockMachineController) (Object) this);
-        mmceComplement$refreshRedstoneInterfaceHatches(
-            (TileMultiblockMachineController) (Object) this);
+        TileMultiblockMachineController controller = (TileMultiblockMachineController) (Object) this;
+        LoadedHatchChunks chunks = mmceComplement$captureHatchChunks(controller);
+        // A partial pattern must not replace the last complete set of hatch effects.
+        if (chunks != null || foundPattern == null || controller.getWorld() == null) {
+            mmceComplement$refreshOverclockHatches(controller, chunks);
+            mmceComplement$refreshAcceleratorHatches(controller, chunks);
+            mmceComplement$refreshRedstoneControlHatches(controller, chunks);
+            mmceComplement$refreshRedstoneInterfaceHatches(controller, chunks);
+            mmceComplement$refreshBatchHatches(controller);
+        }
         // Attachment blocks are appended after MMCE's native structure pass.
         // Run the same casing-color propagation once the combined pattern is
         // published so their ColorableMachineTile state matches the machine.
         mmceComplement$distributeCasingColorSync();
         if (CompatMods.isAeItemCompatLoaded()) {
-            MEConnectionShareManager.scheduleRefresh(
-                (TileMultiblockMachineController) (Object) this);
+            MEConnectionShareManager.scheduleRefresh(controller);
         }
     }
 
@@ -1277,18 +1266,29 @@ public abstract class MixinTileMultiblockMachineController
     }
 
     @Unique
-    private void mmceComplement$refreshOverclockHatches(
-        TileMultiblockMachineController controller) {
+    private LoadedHatchChunks mmceComplement$captureHatchChunks(TileMultiblockMachineController controller) {
         World world = controller.getWorld();
-        if (foundPattern == null || world == null) {
+        TaggedPositionBlockArray pattern = foundPattern;
+        if (pattern == null || world == null) {
+            return null;
+        }
+        return LoadedHatchChunks.capture(world.getChunkProvider(), controller.getPos(),
+            pattern.getPattern().keySet());
+    }
+
+    @Unique
+    private void mmceComplement$refreshOverclockHatches(
+        TileMultiblockMachineController controller, LoadedHatchChunks chunks) {
+        if (chunks == null) {
             mmceComplement$clearOverclockModifiers(controller);
             return;
         }
 
         int[] counts = new int[BlockOverclockHatch.OverclockHatchType.values().length];
         BlockPos controllerPos = controller.getPos();
-        for (BlockPos relativePos : foundPattern.getPattern().keySet()) {
-            IBlockState state = world.getBlockState(controllerPos.add(relativePos));
+        for (BlockPos relativePos : chunks) {
+            BlockPos hatchPos = controllerPos.add(relativePos);
+            IBlockState state = chunks.at(hatchPos).getBlockState(hatchPos);
             if (state.getBlock() == ModBlocks.OVERCLOCK_HATCH) {
                 counts[BlockOverclockHatch.getTier(state) - 1]++;
             }
@@ -1342,17 +1342,17 @@ public abstract class MixinTileMultiblockMachineController
 
     @Unique
     private void mmceComplement$refreshAcceleratorHatches(
-        TileMultiblockMachineController controller) {
-        World world = controller.getWorld();
-        if (foundPattern == null || world == null) {
+        TileMultiblockMachineController controller, LoadedHatchChunks chunks) {
+        if (chunks == null) {
             mmceComplement$clearAcceleratorModifier(controller);
             return;
         }
 
         int[] counts = new int[BlockAcceleratorHatch.AcceleratorHatchType.values().length];
         BlockPos controllerPos = controller.getPos();
-        for (BlockPos relativePos : foundPattern.getPattern().keySet()) {
-            IBlockState state = world.getBlockState(controllerPos.add(relativePos));
+        for (BlockPos relativePos : chunks) {
+            BlockPos hatchPos = controllerPos.add(relativePos);
+            IBlockState state = chunks.at(hatchPos).getBlockState(hatchPos);
             if (state.getBlock() == ModBlocks.ACCELERATOR_HATCH) {
                 counts[BlockAcceleratorHatch.getTier(state) - 1]++;
             }
@@ -1368,58 +1368,34 @@ public abstract class MixinTileMultiblockMachineController
 
     @Unique
     private void mmceComplement$refreshRedstoneControlHatches(
-        TileMultiblockMachineController controller) {
+        TileMultiblockMachineController controller, LoadedHatchChunks chunks) {
         mmceComplement$redstoneControlHatches.clear();
-        World world = controller.getWorld();
-        if (foundPattern == null || world == null) {
+        if (chunks == null) {
             mmceComplement$redstoneControlHatchesInitialized = false;
             return;
         }
         mmceComplement$redstoneControlHatchesInitialized = true;
         BlockPos controllerPos = controller.getPos();
-        for (BlockPos relativePos : foundPattern.getPattern().keySet()) {
+        for (BlockPos relativePos : chunks) {
             BlockPos hatchPos = controllerPos.add(relativePos);
-            if (mmceComplement$isBlockAt(world, hatchPos,
-                ModBlocks.REDSTONE_CONTROL_HATCH)
-                && world.getTileEntity(hatchPos)
-                    instanceof TileRedstoneControlHatch) {
+            Chunk chunk = chunks.at(hatchPos);
+            if (chunk.getBlockState(hatchPos).getBlock() == ModBlocks.REDSTONE_CONTROL_HATCH
+                && LoadedHatchChunks.existingTile(chunk, hatchPos) instanceof TileRedstoneControlHatch) {
                 mmceComplement$redstoneControlHatches.add(relativePos);
             }
         }
     }
 
     @Unique
-    private static boolean mmceComplement$isBlockAt(World world, BlockPos pos,
-                                                     Block block) {
-        return block != null && world.getBlockState(pos).getBlock() == block;
-    }
-
-    @Unique
-    private static boolean mmceComplement$isRedstoneInputBlock(World world,
-                                                                 BlockPos pos) {
-        return mmceComplement$isBlockAt(world, pos,
-            ModBlocks.REDSTONE_SIGNAL_INPUT_HATCH);
-    }
-
-    @Unique
-    private static boolean mmceComplement$isRedstoneOutputBlock(World world,
-                                                                  BlockPos pos) {
-        return mmceComplement$isBlockAt(world, pos,
-            ModBlocks.REDSTONE_SIGNAL_OUTPUT_HATCH);
-    }
-
-    @Unique
-    private static boolean mmceComplement$isRedstoneInterfaceBlock(World world,
-                                                                    BlockPos pos) {
-        return mmceComplement$isRedstoneInputBlock(world, pos)
-            || mmceComplement$isRedstoneOutputBlock(world, pos);
+    private static TileEntity mmceComplement$loadedTile(World world, BlockPos pos) {
+        Chunk chunk = world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        return LoadedHatchChunks.existingTile(chunk, pos);
     }
 
     @Unique
     private void mmceComplement$refreshRedstoneInterfaceHatches(
-        TileMultiblockMachineController controller) {
-        World world = controller.getWorld();
-        if (foundPattern == null || foundMachine == null || world == null) {
+        TileMultiblockMachineController controller, LoadedHatchChunks chunks) {
+        if (chunks == null || foundMachine == null) {
             mmceComplement$unbindRedstoneInterfaceHatches(controller);
             mmceComplement$redstoneInputHatches.clear();
             mmceComplement$redstoneOutputHatches.clear();
@@ -1434,14 +1410,15 @@ public abstract class MixinTileMultiblockMachineController
         List<BlockPos> newInputs = new ArrayList<>();
         List<BlockPos> newOutputs = new ArrayList<>();
         BlockPos controllerPos = controller.getPos();
-        for (BlockPos relativePos : foundPattern.getPattern().keySet()) {
+        for (BlockPos relativePos : chunks) {
             BlockPos hatchPos = controllerPos.add(relativePos);
-            Block block = world.getBlockState(hatchPos).getBlock();
+            Chunk chunk = chunks.at(hatchPos);
+            Block block = chunk.getBlockState(hatchPos).getBlock();
             if (block != ModBlocks.REDSTONE_SIGNAL_INPUT_HATCH
                 && block != ModBlocks.REDSTONE_SIGNAL_OUTPUT_HATCH) {
                 continue;
             }
-            TileEntity tile = world.getTileEntity(hatchPos);
+            TileEntity tile = LoadedHatchChunks.existingTile(chunk, hatchPos);
             if (tile instanceof TileRedstoneSignalInputHatch) {
                 newInputs.add(relativePos);
                 ((TileRedstoneSignalInputHatch) tile).bindToController(controller);
@@ -1455,10 +1432,7 @@ public abstract class MixinTileMultiblockMachineController
                 continue;
             }
             BlockPos hatchPos = controllerPos.add(relativePos);
-            if (!mmceComplement$isRedstoneInterfaceBlock(world, hatchPos)) {
-                continue;
-            }
-            TileEntity tile = world.getTileEntity(hatchPos);
+            TileEntity tile = mmceComplement$loadedTile(controller.getWorld(), hatchPos);
             if (tile instanceof TileRedstoneInterfaceHatch) {
                 ((TileRedstoneInterfaceHatch) tile)
                     .unbindFromController(controllerPos);
@@ -1485,10 +1459,7 @@ public abstract class MixinTileMultiblockMachineController
         positions.addAll(mmceComplement$redstoneOutputHatches);
         for (BlockPos relativePos : positions) {
             BlockPos hatchPos = controllerPos.add(relativePos);
-            if (!mmceComplement$isRedstoneInterfaceBlock(world, hatchPos)) {
-                continue;
-            }
-            TileEntity tile = world.getTileEntity(hatchPos);
+            TileEntity tile = mmceComplement$loadedTile(world, hatchPos);
             if (tile instanceof TileRedstoneInterfaceHatch) {
                 ((TileRedstoneInterfaceHatch) tile)
                     .unbindFromController(controllerPos);
@@ -1506,10 +1477,7 @@ public abstract class MixinTileMultiblockMachineController
         BlockPos controllerPos = controller.getPos();
         for (BlockPos relativePos : mmceComplement$redstoneOutputHatches) {
             BlockPos hatchPos = controllerPos.add(relativePos);
-            if (!mmceComplement$isRedstoneOutputBlock(world, hatchPos)) {
-                continue;
-            }
-            TileEntity tile = world.getTileEntity(hatchPos);
+            TileEntity tile = mmceComplement$loadedTile(world, hatchPos);
             if (!(tile instanceof TileRedstoneSignalOutputHatch)) {
                 continue;
             }
@@ -1569,15 +1537,19 @@ public abstract class MixinTileMultiblockMachineController
             return;
         }
 
+        LoadedHatchChunks chunks = mmceComplement$captureHatchChunks(controller);
+        if (chunks == null) {
+            return;
+        }
         int maxTime = 0;
         BlockPos controllerPos = controller.getPos();
-        for (BlockPos relativePos : foundPattern.getPattern().keySet()) {
+        for (BlockPos relativePos : chunks) {
             BlockPos hatchPos = controllerPos.add(relativePos);
-            if (!mmceComplement$isBlockAt(world, hatchPos, ModBlocks.BATCH_HATCH)) {
+            Chunk chunk = chunks.at(hatchPos);
+            if (chunk.getBlockState(hatchPos).getBlock() != ModBlocks.BATCH_HATCH) {
                 continue;
             }
-            net.minecraft.tileentity.TileEntity tile =
-                world.getTileEntity(hatchPos);
+            TileEntity tile = LoadedHatchChunks.existingTile(chunk, hatchPos);
             if (tile instanceof TileBatchHatch) {
                 maxTime = Math.max(maxTime, ((TileBatchHatch) tile).getMaxBatchTime());
             }

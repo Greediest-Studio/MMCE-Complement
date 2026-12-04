@@ -4,6 +4,7 @@ import hellfirepvp.modularmachinery.common.machine.DynamicMachine;
 import hellfirepvp.modularmachinery.common.machine.factory.FactoryRecipeThread;
 import hellfirepvp.modularmachinery.common.machine.TaggedPositionBlockArray;
 import hellfirepvp.modularmachinery.common.tiles.TileFactoryController;
+import net.edwin.mmcecomplement.attachment.LoadedHatchChunks;
 import net.edwin.mmcecomplement.block.BlockThreadHatch;
 import net.edwin.mmcecomplement.config.ModConfig;
 import net.edwin.mmcecomplement.init.ModBlocks;
@@ -52,8 +53,14 @@ public abstract class MixinTileFactoryController {
 
         int[] counts = new int[mmceComplement$threadHatchCounts.length];
         BlockPos controllerPos = controller.getPos();
-        for (BlockPos relativePos : foundPattern.getPattern().keySet()) {
-            IBlockState state = world.getBlockState(controllerPos.add(relativePos));
+        LoadedHatchChunks chunks = LoadedHatchChunks.capture(world.getChunkProvider(), controllerPos,
+            foundPattern.getPattern().keySet());
+        if (chunks == null) {
+            return;
+        }
+        for (BlockPos relativePos : chunks) {
+            BlockPos hatchPos = controllerPos.add(relativePos);
+            IBlockState state = chunks.at(hatchPos).getBlockState(hatchPos);
             if (state.getBlock() == ModBlocks.THREAD_HATCH) {
                 counts[BlockThreadHatch.getTier(state) - 1]++;
             }
