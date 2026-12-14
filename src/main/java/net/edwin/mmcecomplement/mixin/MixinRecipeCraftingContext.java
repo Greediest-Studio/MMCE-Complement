@@ -7,6 +7,7 @@ import hellfirepvp.modularmachinery.common.crafting.helper.RequirementComponents
 import hellfirepvp.modularmachinery.common.crafting.helper.ComponentSelectorTag;
 import hellfirepvp.modularmachinery.common.crafting.requirement.RequirementInterfaceNumInput;
 import hellfirepvp.modularmachinery.common.crafting.requirement.RequirementItem;
+import hellfirepvp.modularmachinery.common.lib.ComponentTypesMM;
 import hellfirepvp.modularmachinery.common.machine.MachineComponent;
 import hellfirepvp.modularmachinery.common.tiles.base.TileMultiblockMachineController;
 import hellfirepvp.modularmachinery.common.tiles.TileSmartInterface;
@@ -19,6 +20,8 @@ import net.edwin.mmcecomplement.catalyst.CatalystRuntime;
 import net.edwin.mmcecomplement.mechannel.MEChannelReservationLifecycle;
 import net.edwin.mmcecomplement.mechannel.RequirementMEChannel;
 import net.edwin.mmcecomplement.compat.ae.tile.IMEDataPatternProvider;
+import net.edwin.mmcecomplement.compat.CompatMods;
+import net.edwin.mmcecomplement.compat.ae.tile.TileMEOutputAssembly;
 import net.edwin.mmcecomplement.tile.ItemSourceSmartInterfaceProvider;
 import net.edwin.mmcecomplement.tile.TileDataItemInputHatch;
 import net.edwin.mmcecomplement.tile.TileItemInputAssemblyHatch;
@@ -134,14 +137,13 @@ public abstract class MixinRecipeCraftingContext implements CatalystRuntime.Cont
     /**
      * MMCE stores components in a map keyed by TileEntity, so two components
      * from the same block and recipe group would overwrite one another. Add
-     * the smart-interface component directly to the context beside the item
-     * component instead.
+     * each missing component directly to the recipe context.
      */
     @Inject(
         method = "updateComponents",
         at = @At(value = "INVOKE",
             target = "Lhellfirepvp/modularmachinery/common/crafting/helper/RecipeCraftingContext;updateRequirementComponents()V"))
-    private void mmceComplement$addDataItemComponents(
+    private void mmceComplement$addCombinedHatchComponents(
         Map<Long, Map<TileEntity, ProcessingComponent<?>>> components,
         CallbackInfo ci) {
         boolean hasCycleComponents = false;
@@ -181,6 +183,26 @@ public abstract class MixinRecipeCraftingContext implements CatalystRuntime.Cont
                     expanded.add(new ProcessingComponent<>(
                         hatch.getFluidProvider(), hatch,
                         componentEntry.getValue().getTag()));
+                    continue;
+                }
+                if (CompatMods.isAeGasCompatLoaded()
+                    && componentEntry.getKey() instanceof TileMEOutputAssembly) {
+                    TileMEOutputAssembly hatch =
+                        (TileMEOutputAssembly) componentEntry.getKey();
+                    ProcessingComponent<?> registered = componentEntry.getValue();
+                    ComponentSelectorTag tag = registered.getTag();
+                    expanded = mmceComplement$copyForExpansion(expanded, original);
+                    if (registered.getComponent().getComponentType() != ComponentTypesMM.COMPONENT_ITEM) {
+                        MachineComponent.ItemBus item = hatch.provideComponent();
+                        expanded.add(new ProcessingComponent<>(item, item.getContainerProvider(), tag));
+                    }
+                    for (MachineComponent<?> component : hatch.provideComponents()) {
+                        long groupId = component.getGroupID();
+                        if (component != registered.getComponent()
+                            && (groupId < 0 || groupId == entry.getKey())) {
+                            expanded.add(mmceComplement$wrapComponent(component, tag));
+                        }
+                    }
                     continue;
                 }
                 if (componentEntry.getKey()
@@ -246,6 +268,12 @@ public abstract class MixinRecipeCraftingContext implements CatalystRuntime.Cont
             }
         }
         mmceComplement$hasCycleComponents = hasCycleComponents;
+    }
+
+    @Unique
+    private static <T> ProcessingComponent<T> mmceComplement$wrapComponent(
+        MachineComponent<T> component, ComponentSelectorTag tag) {
+        return new ProcessingComponent<>(component, component.getContainerProvider(), tag);
     }
 
     /** Prefers a numeric interface backed by the item-input source in its group. */
