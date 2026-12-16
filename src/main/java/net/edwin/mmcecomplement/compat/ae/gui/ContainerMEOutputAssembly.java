@@ -16,8 +16,7 @@ public class ContainerMEOutputAssembly extends AEBaseContainer {
         super(player.inventory, owner);
         this.owner = owner;
         bindPlayerInventory(getInventoryPlayer(), 0, 123);
-        IItemHandlerModifiable display =
-            owner.getDisplayInventory().asGUIAccess();
+        IItemHandlerModifiable display = owner.getDisplayInventory();
         for (int row = 0; row < 4; row++) {
             for (int column = 0; column < 4; column++) {
                 int slot = row * 4 + column;

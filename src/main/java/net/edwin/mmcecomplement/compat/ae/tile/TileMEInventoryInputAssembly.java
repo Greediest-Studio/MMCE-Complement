@@ -403,5 +403,6 @@ public class TileMEInventoryInputAssembly extends TileMEInputAssembly
         activePull = compound.getBoolean(TAG_ACTIVE_PULL);
         permanentReserve = InventoryReserveUtil.clamp(
             compound.getLong(MEInventoryInputBus.TAG_PERMANENT_RESERVE));
+        finishDropRestore();
     }
 }

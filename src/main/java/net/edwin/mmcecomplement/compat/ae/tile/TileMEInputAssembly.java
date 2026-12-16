@@ -38,6 +38,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -68,7 +69,9 @@ public class TileMEInputAssembly extends MEItemInputBus
         new GasInventory(SLOT_COUNT, CAPACITY, this);
     private final GasInventoryHandler gasHandler =
         new GasInventoryHandler(gasTanks);
-    private final IOInventory displayInventory = buildDisplayInventory();
+    private final AssemblyDisplayInventory displayInventory =
+        new AssemblyDisplayInventory(SLOT_COUNT);
+    private boolean restoringInventories;
 
     private final MachineComponent<net.minecraftforge.fluids.capability.IFluidHandler>
         fluidComponent = new MachineComponent.FluidHatch(IOType.INPUT) {
@@ -106,7 +109,12 @@ public class TileMEInputAssembly extends MEItemInputBus
         // The item GUI normally binds the real inventory directly. This GUI
         // binds a type-neutral display inventory, so mirror recipe consumption
         // immediately instead of waiting for the next grid tick.
+        installInventoryListener();
+    }
+
+    private void installInventoryListener() {
         IOInventoryListenerCompat.setListener(inventory, slot -> {
+            if (restoringInventories) return;
             markNoUpdate();
             if (slot < 0) refreshDisplay();
             else refreshDisplay(slot);
@@ -114,11 +122,11 @@ public class TileMEInputAssembly extends MEItemInputBus
         });
     }
 
-    private IOInventory buildDisplayInventory() {
-        int[] slots = slots();
-        IOInventory display = new IOInventory(this, slots, new int[0]);
-        display.setStackLimit(CAPACITY, slots);
-        return display;
+    @Override
+    public void readInventoryNBT(NBTTagCompound compound) {
+        super.readInventoryNBT(compound);
+        // MMCE replaces the backing inventory and installs its own listener.
+        installInventoryListener();
     }
 
     private static int[] slots() {
@@ -134,7 +142,7 @@ public class TileMEInputAssembly extends MEItemInputBus
             : new ItemStack(ModBlocks.ME_INPUT_ASSEMBLY);
     }
 
-    public IOInventory getDisplayInventory() {
+    public IItemHandlerModifiable getDisplayInventory() {
         return displayInventory;
     }
 
@@ -449,6 +457,7 @@ public class TileMEInputAssembly extends MEItemInputBus
 
     @Override
     public void onFluidInventoryChanged(IAEFluidTank inventory, int slot) {
+        if (restoringInventories) return;
         refreshDisplay(slot);
         if (!inTick) wakeGridTicking();
         markDirty();
@@ -456,6 +465,7 @@ public class TileMEInputAssembly extends MEItemInputBus
 
     @Override
     public void onGasInventoryChanged(IGasInventory inventory, int slot) {
+        if (restoringInventories) return;
         refreshDisplay(slot);
         if (!inTick) wakeGridTicking();
         markDirty();
@@ -471,13 +481,19 @@ public class TileMEInputAssembly extends MEItemInputBus
 
     @Override
     public void readCustomNBT(NBTTagCompound compound) {
-        super.readCustomNBT(compound);
-        fluidTanks.readFromNBT(compound, TAG_FLUIDS);
-        if (compound.hasKey(TAG_GASES, 10)) {
-            gasTanks.load(compound.getCompoundTag(TAG_GASES));
+        // The world is already assigned here, but the chunk may still be loading.
+        restoringInventories = true;
+        try {
+            super.readCustomNBT(compound);
+            fluidTanks.readFromNBT(compound, TAG_FLUIDS);
+            if (compound.hasKey(TAG_GASES, 10)) {
+                gasTanks.load(compound.getCompoundTag(TAG_GASES));
+            }
+            fluidTanks.setCapacity(CAPACITY);
+            gasTanks.setCap(CAPACITY);
+        } finally {
+            restoringInventories = false;
         }
-        fluidTanks.setCapacity(CAPACITY);
-        gasTanks.setCap(CAPACITY);
         refreshDisplay();
     }
 
@@ -509,6 +525,14 @@ public class TileMEInputAssembly extends MEItemInputBus
         }
         fluidTanks.setCapacity(CAPACITY);
         gasTanks.setCap(CAPACITY);
+        finishDropRestore();
+    }
+
+    protected final void finishDropRestore() {
         refreshDisplay();
+        if (getWorld() != null && !getWorld().isRemote) {
+            markNoUpdateSync();
+            wakeGridTicking();
+        }
     }
 }

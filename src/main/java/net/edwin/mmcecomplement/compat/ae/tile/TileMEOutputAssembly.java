@@ -9,7 +9,6 @@ import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.channels.IFluidStorageChannel;
 import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEItemStack;
-import appeng.fluids.util.AEFluidInventory;
 import appeng.fluids.util.IAEFluidInventory;
 import appeng.fluids.util.IAEFluidTank;
 import appeng.me.GridAccessException;
@@ -34,6 +33,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -60,7 +60,9 @@ public class TileMEOutputAssembly extends MEItemOutputBus
     private final github.kasuminova.mmce.common.util.GasInventoryHandler
         gasHandler = new github.kasuminova.mmce.common.util.GasInventoryHandler(
             gasTanks);
-    private final IOInventory displayInventory = buildDisplayInventory();
+    private final AssemblyDisplayInventory displayInventory =
+        new AssemblyDisplayInventory(SLOT_COUNT);
+    private boolean restoringInventories;
 
     private final MachineComponent<net.minecraftforge.fluids.capability.IFluidHandler>
         fluidComponent = new MachineComponent.FluidHatch(IOType.OUTPUT) {
@@ -103,12 +105,24 @@ public class TileMEOutputAssembly extends MEItemOutputBus
         // as well; otherwise a freshly loaded tile could inherit the field's
         // JVM default (zero) and reject all item output.
         setConfiguredStackSize(CAPACITY);
+        installInventoryListener();
+    }
+
+    private void installInventoryListener() {
         IOInventoryListenerCompat.setListener(inventory, slot -> {
+            if (restoringInventories) return;
             markNoUpdate();
             if (slot < 0) refreshDisplay();
             else refreshDisplay(slot);
             if (!inTick) wakeGridTicking();
         });
+    }
+
+    @Override
+    public void readInventoryNBT(NBTTagCompound compound) {
+        super.readInventoryNBT(compound);
+        // MMCE replaces the backing inventory and installs its own listener.
+        installInventoryListener();
     }
 
     @Override
@@ -120,14 +134,6 @@ public class TileMEOutputAssembly extends MEItemOutputBus
         return result;
     }
 
-    private IOInventory buildDisplayInventory() {
-        int[] slots = new int[SLOT_COUNT];
-        for (int slot = 0; slot < SLOT_COUNT; slot++) slots[slot] = slot;
-        IOInventory result = new IOInventory(this, slots, new int[0]);
-        result.setStackLimit(CAPACITY, slots);
-        return result;
-    }
-
     @Override
     public ItemStack getVisualItemStack() {
         return ModBlocks.ME_OUTPUT_ASSEMBLY == null
@@ -135,7 +141,7 @@ public class TileMEOutputAssembly extends MEItemOutputBus
             : new ItemStack(ModBlocks.ME_OUTPUT_ASSEMBLY);
     }
 
-    public IOInventory getDisplayInventory() { return displayInventory; }
+    public IItemHandlerModifiable getDisplayInventory() { return displayInventory; }
     public IAEFluidTank getFluidTanks() { return fluidTanks; }
     public IGasInventory getGasTanks() { return gasTanks; }
 
@@ -277,6 +283,7 @@ public class TileMEOutputAssembly extends MEItemOutputBus
 
     @Override
     public void onFluidInventoryChanged(IAEFluidTank inventory, int slot) {
+        if (restoringInventories) return;
         refreshDisplay(slot);
         if (!inTick) wakeGridTicking();
         markDirty();
@@ -284,6 +291,7 @@ public class TileMEOutputAssembly extends MEItemOutputBus
 
     @Override
     public void onGasInventoryChanged(IGasInventory inventory, int slot) {
+        if (restoringInventories) return;
         refreshDisplay(slot);
         if (!inTick) wakeGridTicking();
         markDirty();
@@ -299,12 +307,19 @@ public class TileMEOutputAssembly extends MEItemOutputBus
 
     @Override
     public void readCustomNBT(NBTTagCompound compound) {
-        super.readCustomNBT(compound);
-        fluidTanks.readFromNBT(compound, TAG_FLUIDS);
-        if (compound.hasKey(TAG_GASES, 10)) gasTanks.load(
-            compound.getCompoundTag(TAG_GASES));
-        fluidTanks.setCapacity(CAPACITY);
-        gasTanks.setCap(CAPACITY);
+        // The world is already assigned here, but the chunk may still be loading.
+        restoringInventories = true;
+        try {
+            super.readCustomNBT(compound);
+            fluidTanks.readFromNBT(compound, TAG_FLUIDS);
+            if (compound.hasKey(TAG_GASES, 10)) {
+                gasTanks.load(compound.getCompoundTag(TAG_GASES));
+            }
+            fluidTanks.setCapacity(CAPACITY);
+            gasTanks.setCap(CAPACITY);
+        } finally {
+            restoringInventories = false;
+        }
         refreshDisplay();
     }
 
@@ -332,5 +347,9 @@ public class TileMEOutputAssembly extends MEItemOutputBus
             gasTanks.load(compound.getCompoundTag(TAG_GASES));
         }
         refreshDisplay();
+        if (getWorld() != null && !getWorld().isRemote) {
+            markNoUpdateSync();
+            wakeGridTicking();
+        }
     }
 }

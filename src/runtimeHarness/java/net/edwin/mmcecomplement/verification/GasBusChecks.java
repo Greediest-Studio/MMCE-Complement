@@ -89,6 +89,7 @@ final class GasBusChecks {
                 next(); break;
             case 1:
                 for (Object tile : nodes) if (!node(tile).isActive()) return false;
+                checkMixedAssemblyLoad();
                 mixedInput.getInternalInventory().setStackInSlot(15, new ItemStack(Items.APPLE, 3));
                 mixedOutput.getInternalInventory().setStackInSlot(15, new ItemStack(Items.APPLE, 4));
                 require(mixedInput.getDisplayInventory().getStackInSlot(15).getCount() == 3, "Input assembly listener lost callback");
@@ -211,6 +212,39 @@ final class GasBusChecks {
             default: throw new IllegalStateException("Unexpected gas phase " + phase);
         }
         return false;
+    }
+
+    private void checkMixedAssemblyLoad() {
+        mixedOutput.getInternalInventory().setStackInSlot(0, new ItemStack(Items.APPLE, 3));
+        mixedOutput.getFluidTanks().setFluidInSlot(1,
+            appeng.fluids.util.AEFluidStack.fromFluidStack(new FluidStack(FluidRegistry.WATER, 250)));
+        mixedOutput.getGasTanks().setGas(2, new GasStack(oxygen, 100));
+        NBTTagCompound saved = mixedOutput.writeToNBT(new NBTTagCompound());
+        BlockPos unloaded = new BlockPos(4096, 80, 4096);
+        saved.setInteger("x", unloaded.getX());
+        saved.setInteger("z", unloaded.getZ());
+        require(!world.isBlockLoaded(unloaded), "Assembly load test requires an unloaded chunk");
+        TileEntity loaded = TileEntity.create(world, saved);
+        require(loaded instanceof TileMEOutputAssembly, "Saved output assembly failed to load");
+        require(!world.isBlockLoaded(unloaded), "Output assembly NBT loaded its containing chunk");
+
+        TileMEOutputAssembly restored = (TileMEOutputAssembly) loaded;
+        require(restored.getDisplayInventory().getStackInSlot(0).getCount() == 3
+            && restored.getFluidTanks().getFluidInSlot(1).getStackSize() == 250
+            && amount(restored.getGasTanks().getGasStack(2)) == 100
+            && !restored.getDisplayInventory().getStackInSlot(1).isEmpty()
+            && !restored.getDisplayInventory().getStackInSlot(2).isEmpty(),
+            "Output NBT lost buffered resources or display data");
+
+        NBTTagCompound drop = new NBTTagCompound();
+        restored.writeDropNBT(drop);
+        mixedOutput.readDropNBT(drop);
+        mixedOutput.getInternalInventory().setStackInSlot(0, ItemStack.EMPTY);
+        require(mixedOutput.getDisplayInventory().getStackInSlot(0).isEmpty(),
+            "Restoring a dropped output assembly lost its inventory listener");
+        mixedOutput.getFluidTanks().setFluidInSlot(1, null);
+        mixedOutput.getGasTanks().setGas(2, null);
+        checks.add("mixed-output-NBT-preserves-buffer-and-display-without-loading-chunk");
     }
     private void next() { phase++; since = ticks; }
     private static IManagedGridNode node(Object tile) { return ((IGridConnectedTile) tile).getMainNode(); }

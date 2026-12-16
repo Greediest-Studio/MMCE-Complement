@@ -5,6 +5,7 @@ import hellfirepvp.modularmachinery.common.crafting.helper.CraftingStatus;
 import hellfirepvp.modularmachinery.common.machine.DynamicMachine;
 import hellfirepvp.modularmachinery.common.tiles.TileMachineController;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.world.chunk.Chunk;
 import net.edwin.mmcecomplement.variant.StorageAutomation;
 import net.edwin.mmcecomplement.variant.StorageController;
 import net.edwin.mmcecomplement.variant.StorageAccessPort;
@@ -124,8 +125,15 @@ public class TileStorageController extends TileMachineController implements IMac
         status = compound.hasKey("mmceComplementStorageStatus", 10)
             ? CraftingStatus.deserialize(compound.getCompoundTag("mmceComplementStorageStatus"))
             : CraftingStatus.MISSING_STRUCTURE;
-        if (getWorld() != null) {
-            updateControllerState(getWorld().getBlockState(getPos()));
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        Chunk chunk = getWorld().getChunkProvider().getLoadedChunk(
+            getPos().getX() >> 4, getPos().getZ() >> 4);
+        if (chunk != null) {
+            updateControllerState(chunk.getBlockState(getPos()));
         }
     }
 

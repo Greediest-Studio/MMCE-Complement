@@ -11,7 +11,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
@@ -315,12 +315,8 @@ public class TileQuadFluidInputHatch extends TileColorableMachineComponent
             configureHatchSize(hatchSizeForOrdinal(
                 compound.getInteger(TAG_HATCH_SIZE), hatchSize));
             recoverHatchSizeFromBlock = false;
-        } else if (world != null) {
-            configureHatchSize(readHatchSizeFromBlock(world));
-            recoverHatchSizeFromBlock = false;
         } else {
-            // During chunk deserialization Forge calls readFromNBT before it
-            // injects the world. Recover the tier later in setWorld.
+            // Old saves stored the tier only in the block metadata.
             recoverHatchSizeFromBlock = true;
         }
         for (int i = 0; i < tanks.length; i++) {
@@ -351,18 +347,17 @@ public class TileQuadFluidInputHatch extends TileColorableMachineComponent
     }
 
     @Override
-    public void setWorld(World world) {
-        super.setWorld(world);
-        if (recoverHatchSizeFromBlock && world != null) {
-            configureHatchSize(readHatchSizeFromBlock(world));
-            recoverHatchSizeFromBlock = false;
+    public void onLoad() {
+        super.onLoad();
+        if (recoverHatchSizeFromBlock) {
+            Chunk chunk = world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk != null) {
+                IBlockState state = chunk.getBlockState(pos);
+                int metadata = state.getBlock().getMetaFromState(state);
+                configureHatchSize(hatchSizeForOrdinal(metadata, hatchSize));
+                recoverHatchSizeFromBlock = false;
+            }
         }
-    }
-
-    private FluidHatchSize readHatchSizeFromBlock(World world) {
-        IBlockState state = world.getBlockState(pos);
-        int metadata = state.getBlock().getMetaFromState(state);
-        return hatchSizeForOrdinal(metadata, hatchSize);
     }
 
     static FluidHatchSize hatchSizeForOrdinal(int ordinal, FluidHatchSize fallback) {
